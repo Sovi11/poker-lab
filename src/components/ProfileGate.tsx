@@ -64,7 +64,7 @@ export function ProfileGate({ onPick }: { onPick: (id: string) => void }) {
                 value={name}
                 autoFocus
                 maxLength={24}
-                placeholder="e.g. Pravar"
+                placeholder="e.g. Alex"
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && create()}
               />
