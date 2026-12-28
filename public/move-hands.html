@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Move your hands to foldcalljam.com</title>
+    <style>
+      body { margin: 0; padding: 28px 22px; background: #f3f2ea; color: #22261f; font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 440px; margin: 0 auto; }
+      h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; }
+      fieldset { border: 0; margin: 0 0 18px; padding: 0; }
+      legend { padding: 0; margin-bottom: 8px; }
+      label { display: flex; gap: 10px; align-items: center; padding: 12px 14px; margin-bottom: 8px; background: #fff; border: 1px solid #d5d3c3; border-radius: 10px; cursor: pointer; }
+      label span { margin-left: auto; color: #62675c; }
+      button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 1px solid #c9c7b6; background: #fff; color: inherit; cursor: pointer; }
+      button.main { background: #2f7d3c; border-color: #2f7d3c; color: #fff; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; }
+      .note { color: #62675c; font-size: 14px; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Move your hands to foldcalljam.com</h1>
+      <p id="intro"></p>
+      <form id="form" hidden>
+        <fieldset id="players"><legend>Whose hands?</legend></fieldset>
+        <div class="row">
+          <button class="main" id="copy" hidden>Copy to foldcalljam.com</button>
+          <button type="button" id="save">Save to a file</button>
+        </div>
+      </form>
+      <p id="status" role="status"></p>
+      <p class="note">Only copies: the hands saved here stay as they are. They go straight to the foldcalljam.com window, not through a server.</p>
+    </main>
+    <script>
+      // Hands the hand log saved under this address to foldcalljam.com, which
+      // opens this page as a popup (src/lib/moveHands.ts in that repo). It reads
+      // three things per player: name, hands and table sessions. Sign-in data
+      // and everything else in storage is left alone.
+      (() => {
+        const SITE = 'https://foldcalljam.com'; // the only page that may receive anything
+        const APP = 'fold-call-jam-hands';
+        const $ = (id) => document.getElementById(id);
+        const read = (key) => {
+          try {
+            const v = JSON.parse(localStorage.getItem('gto-trainer:v1:' + key));
+            return Array.isArray(v) ? v : [];
+          } catch {
+            return [];
+          }
+        };
+        const count = (n) => n.toLocaleString('en-US') + (n === 1 ? ' hand' : ' hands');
+
+        const players = read('profiles')
+          .map((p) => ({ name: String(p.name), hands: read(`p/${p.id}/play.hands`), sessions: read(`p/${p.id}/play.sessions`) }))
+          .filter((p) => p.hands.length || p.sessions.length)
+          .sort((a, b) => b.hands.length - a.hands.length);
+        if (!players.length) {
+          $('intro').textContent = 'There are no hands saved here in this browser. If you played in another browser or on another device, open foldcalljam.com there.';
+          if (window.opener) window.opener.postMessage({ app: APP, type: 'ready' }, SITE);
+          return;
+        }
+
+        $('intro').textContent = 'These hands are saved in this browser under the old address.';
+        players.forEach((p, i) => {
+          const label = document.createElement('label');
+          const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'player', value: i, checked: i === 0 });
+          const n = document.createElement('span');
+          n.textContent = count(p.hands.length);
+          label.append(radio, p.name, n);
+          $('players').append(label);
+        });
+        $('form').hidden = false;
+        const pack = () => {
+          const p = players[new FormData($('form')).get('player')];
+          return { app: APP, v: 1, player: p.name, hands: p.hands, sessions: p.sessions };
+        };
+
+        $('save').onclick = () => {
+          const url = URL.createObjectURL(new Blob([JSON.stringify(pack())], { type: 'application/json' }));
+          const a = Object.assign(document.createElement('a'), { href: url, download: 'fold-call-jam-hands-old.json' });
+          a.click();
+          URL.revokeObjectURL(url);
+          $('status').textContent = 'Saved to your downloads. On foldcalljam.com open Stats and choose “Load hands from a file”.';
+        };
+
+        let noAnswer;
+        $('form').onsubmit = (e) => {
+          e.preventDefault();
+          if ($('copy').hidden) return;
+          $('copy').disabled = true;
+          $('status').textContent = 'Copying…';
+          window.opener.postMessage({ app: APP, type: 'hands', pack: pack() }, SITE);
+          noAnswer = setTimeout(() => {
+            $('copy').disabled = false;
+            $('status').textContent = 'foldcalljam.com did not answer. Go back to it, open Stats and start again, or save the hands to a file.';
+          }, 10000);
+        };
+        addEventListener('message', (e) => {
+          if (e.origin !== SITE || e.source !== window.opener || !e.data || e.data.app !== APP) return;
+          if (e.data.type === 'hello') {
+            const same = players.findIndex((p) => p.name === e.data.player);
+            if (same >= 0) $('players').querySelectorAll('input')[same].checked = true;
+            $('intro').textContent += ` They will be added to ${e.data.player}’s hands on foldcalljam.com.`;
+            $('copy').hidden = false;
+          } else if (e.data.type === 'result') {
+            clearTimeout(noAnswer);
+            $('copy').disabled = false;
+            $('status').textContent = e.data.text + (e.data.ok ? ' You can close this window.' : '');
+          }
+        });
+        if (window.opener) window.opener.postMessage({ app: APP, type: 'ready' }, SITE);
+        else $('status').textContent = 'To copy them in one step, open foldcalljam.com, go to Stats and choose “Bring over my old hands”. Or save them to a file here.';
+      })();
+    </script>
+  </body>
+</html>
